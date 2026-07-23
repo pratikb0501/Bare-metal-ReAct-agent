@@ -49,7 +49,7 @@ available_functions = {
 }
 
 
-def run_agent(user_question, max_steps=1):
+def run_agent(user_question, max_steps=10):
     messages = [
         {'role': 'system', 'content':
             'You are a helpful assistant with access to tools. '
