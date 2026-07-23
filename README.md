@@ -162,9 +162,55 @@ The model picks which tool to use based on the question — no routing code need
 
 ## Safety guards
 
-- **Max steps:** loop runs at most 10 iterations to prevent infinite loops
-- **Unknown tool check:** if the model requests a tool that doesn't exist, it won't crash
-- **System prompt:** instructs model to work one step at a time
+The agent has four layers of protection against failures and runaway execution:
+
+```mermaid
+flowchart TD
+    A[Tool call received] --> B{Tool exists?}
+    B -->|no| C[Send error to model<br/>model picks different tool]
+    B -->|yes| D{Duplicate action?}
+    D -->|yes| E[Skip and tell model<br/>'try a different approach']
+    D -->|no| F{Execution succeeds?}
+    F -->|no| G[Catch error<br/>send error to model as observation]
+    F -->|yes| H[Return result to model]
+    C --> I{Max steps reached?}
+    E --> I
+    G --> I
+    H --> I
+    I -->|yes| J[Graceful exit<br/>'couldn't complete in allowed steps']
+    I -->|no| K[Continue loop]
+
+    style C fill:#fde8e8,stroke:#c0392b
+    style E fill:#fde8e8,stroke:#c0392b
+    style G fill:#fde8e8,stroke:#c0392b
+    style J fill:#fff3cd,stroke:#b8860b
+    style H fill:#eafaf1,stroke:#1e8449
+    style K fill:#eafaf1,stroke:#1e8449
+```
+
+| Guard | What it catches | What happens |
+|-------|----------------|--------------|
+| **Unknown tool** | Model requests a tool that doesn't exist | Error sent back as observation — model adapts and picks another tool |
+| **Duplicate action** | Model calls the same tool with the same arguments twice | Skipped — model told "you already tried this, try a different approach" |
+| **Execution error** | Tool crashes (division by zero, file not found, timeout) | Exception caught, error sent back — model retries or adjusts |
+| **Max steps** | Loop exceeds 10 iterations | Graceful exit with partial answer instead of infinite loop |
+
+The key principle: **errors are observations, not crashes.** Every failure is sent back to the model as information it can use to adapt its approach. The agent self-corrects instead of dying.
+
+### Real example of error recovery
+
+```
+Ask a question: what is the square of 6 plus 10?
+
+  Step 1: square({'a': 6}) = 36
+  Step 1: addition failed: can only concatenate str to str   ← guard caught it
+  Step 2: addition({'b': 10, 'a': 36}) = 46                 ← model retried, succeeded
+  Step 3: Final answer
+
+Answer: The square of 6 plus 10 is 46.
+```
+
+Without the guard, this would have crashed. Instead, the model saw the error, retried with correct arguments, and got the right answer.
 
 ---
 

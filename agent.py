@@ -49,14 +49,16 @@ available_functions = {
 }
 
 
-def run_agent(user_question, max_steps=10):
+def run_agent(user_question, max_steps=1):
     messages = [
-    {'role': 'system', 'content': 
-        'You are a helpful assistant with access to tools. '
-        'Use tools when you need information you dont have. '
-        'Work ONE STEP AT A TIME. Give short direct answers.'},
-    {'role': 'user', 'content': user_question}
-]
+        {'role': 'system', 'content':
+            'You are a helpful assistant with access to tools. '
+            'Use tools when you need information you dont have. '
+            'Work ONE STEP AT A TIME. Give short direct answers.'},
+        {'role': 'user', 'content': user_question}
+    ]
+
+    action_history = []
 
     for step in range(max_steps):
         response = chat(
@@ -70,14 +72,38 @@ def run_agent(user_question, max_steps=10):
             print(f"\n  Step {step + 1}: Final answer")
             break
 
-        # execute each tool call
         for tool_call in response.message.tool_calls:
             name = tool_call.function.name
             args = tool_call.function.arguments
-            print(f"  DEBUG: name={name}, args={args}, types={type(args)}")
-            result = available_functions[name](**args)
-            print(f"  Step {step + 1}: {name}({args}) = {result}")
+            action = (name, str(args))
+
+            # guard: unknown tool
+            if name not in available_functions:
+                print(f"  Step {step + 1}: Unknown tool '{name}', skipping")
+                messages.append({'role': 'tool', 'content': f"Error: tool '{name}' does not exist."})
+                continue
+
+            # guard: duplicate action
+            if action in action_history:
+                print(f"  Step {step + 1}: Duplicate action, skipping")
+                messages.append({'role': 'tool', 'content': 'You already tried this. Try a different approach.'})
+                continue
+
+            action_history.append(action)
+
+            # guard: tool execution error
+            try:
+                result = available_functions[name](**args)
+                print(f"  Step {step + 1}: {name}({args}) = {result}")
+            except Exception as e:
+                result = f"Error: {str(e)}"
+                print(f"  Step {step + 1}: {name} failed: {e}")
+
             messages.append({'role': 'tool', 'content': str(result)})
+
+    else:
+        print(f"\n  Max steps ({max_steps}) reached")
+        return "I couldn't complete the task in the allowed steps."
 
     return response.message.content
 
