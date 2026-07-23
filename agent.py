@@ -1,4 +1,6 @@
 from ollama import chat
+from datetime import datetime
+from ddgs import DDGS
 
 def addition(a: int, b: int) -> int:
     """Add two numbers"""
@@ -16,21 +18,43 @@ def square(a: int) -> int:
     """Square a number"""
     return a * a
 
+def web_search(query: str) -> str:
+    results = DDGS().text(query, max_results=3)
+    if not results:
+        return "No results found."
+    output = ""
+    for r in results:
+        output += f"Title: {r['title']}\n{r['body']}\n\n"
+    return output
+
+def get_current_datetime() -> str:
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+def read_file(filepath: str) -> str:
+    try:
+        with open(filepath, 'r') as f:
+            return f.read()
+    except FileNotFoundError:
+        return f"Error: file '{filepath}' not found."
+
 
 available_functions = {
     'addition': addition,
     'subtraction': subtraction,
     'multiplication': multiplication,
     'square': square,
+    'web_search': web_search,
+    'get_current_datetime': get_current_datetime,
+    'read_file': read_file,
 }
 
 
 def run_agent(user_question, max_steps=10):
     messages = [
     {'role': 'system', 'content': 
-        'You are a math assistant. Solve problems ONE STEP AT A TIME. '
-        'Call only ONE tool per step. Wait for the result before the next step. '
-        'Give short direct answers. No LaTeX.'},
+        'You are a helpful assistant with access to tools. '
+        'Use tools when you need information you dont have. '
+        'Work ONE STEP AT A TIME. Give short direct answers.'},
     {'role': 'user', 'content': user_question}
 ]
 
@@ -59,6 +83,6 @@ def run_agent(user_question, max_steps=10):
 
 
 if __name__ == "__main__":
-    question = input("Ask a math question: ")
+    question = input("Ask a question: ")
     answer = run_agent(question)
     print(f"\nAnswer: {answer}")
