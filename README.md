@@ -2,16 +2,17 @@
 
 A ReAct agent built from scratch — no LangChain, no LangGraph, no frameworks. Just a Python `while` loop that lets the LLM **decide what to do, one step at a time.**
 
-The key difference from basic tool calling: the model sees the result of each step before deciding the next one. It controls the flow, not the code.
+The agent has access to **math, web search, date/time, and file reading** tools. It picks the right tool for each question, chains results across multiple steps, and stops when it has the answer. The model controls the flow, not the code.
 
 ---
 
 ## What it does
 
-Give it a math problem. The agent reasons through it step by step, calling tools as needed, and stops when it has the answer:
+Give it any question. The agent reasons through it step by step, picking the right tools, and stops when it has the answer:
 
+**Math (multi-step calculation):**
 ```
-Ask a math question: what is 9 + 2 * 8 - 8
+Ask a question: what is 9 + 2 * 8 - 8
 
   Step 1: multiplication({'a': 2, 'b': 8}) = 16
   Step 2: addition({'b': 16, 'a': 9}) = 25
@@ -21,7 +22,28 @@ Ask a math question: what is 9 + 2 * 8 - 8
 Answer: The final answer is 17.
 ```
 
-Four steps, correct BODMAS order, model decided when to stop. No step count was hardcoded — the model controlled the entire flow.
+**Web search (real-time information):**
+```
+Ask a question: who won the NBA finals in 2026?
+
+  Step 1: web_search({'query': 'NBA finals 2026 winner'}) = ...Knicks defeated Spurs...
+  Step 2: Final answer
+
+Answer: The New York Knicks won the 2026 NBA Finals.
+```
+
+**Multi-tool (different tools in one query):**
+```
+Ask a question: what is today's date and who is the current president?
+
+  Step 1: get_current_datetime({}) = 2026-07-22 22:01:08
+  Step 1: web_search({'query': 'current president of the United States'}) = ...Donald Trump...
+  Step 2: Final answer
+
+Answer: Today's date is July 22, 2026. The current president is Donald Trump.
+```
+
+The model picks the right tool for each part of the question without being told — date question uses the date tool, factual question uses web search.
 
 ---
 
@@ -31,18 +53,29 @@ Four steps, correct BODMAS order, model decided when to stop. No step count was 
 flowchart TD
     A[User question] --> B[LLM thinks + picks a tool]
     B --> C{Tool call?}
-    C -->|yes| D[Execute tool]
-    D --> E[Add result to messages]
-    E --> B
-    C -->|no, just text| F[Return final answer]
+    C -->|yes| D{Which tool?}
+    D -->|math| E[addition / subtraction /<br/>multiplication / division / square]
+    D -->|search| F[web_search<br/>DuckDuckGo]
+    D -->|date| G[get_current_datetime]
+    D -->|file| H[read_file]
+    E --> I[Add result to messages]
+    F --> I
+    G --> I
+    H --> I
+    I --> B
+    C -->|no, just text| J[Return final answer]
 
     style A fill:#e8f4fd,stroke:#2e75b6
     style B fill:#fff3cd,stroke:#b8860b
-    style D fill:#eafaf1,stroke:#1e8449
+    style D fill:#fff3cd,stroke:#b8860b
+    style E fill:#eafaf1,stroke:#1e8449
     style F fill:#eafaf1,stroke:#1e8449
+    style G fill:#eafaf1,stroke:#1e8449
+    style H fill:#eafaf1,stroke:#1e8449
+    style J fill:#eafaf1,stroke:#1e8449
 ```
 
-The loop continues until the model responds with text instead of a tool call — that's the model saying "I'm done."
+The model picks the right tool based on the question — math tools for calculations, web search for current facts, date/time for temporal questions, file reader for documents. The loop continues until the model responds with text instead of a tool call.
 
 ---
 
@@ -112,13 +145,18 @@ That's it. A loop, a break condition, and tool execution. Everything else is jus
 
 ## Available tools
 
-| Tool | What it does |
-|------|-------------|
-| `addition(a, b)` | Add two numbers |
-| `subtraction(a, b)` | Subtract two numbers |
-| `multiplication(a, b)` | Multiply two numbers |
-| `division(a, b)` | Divide two numbers |
-| `square(a)` | Square a number |
+| Tool | What it does | When the model uses it |
+|------|-------------|----------------------|
+| `addition(a, b)` | Add two numbers | Math questions |
+| `subtraction(a, b)` | Subtract two numbers | Math questions |
+| `multiplication(a, b)` | Multiply two numbers | Math questions |
+| `division(a, b)` | Divide two numbers | Math questions |
+| `square(a)` | Square a number | Math questions |
+| `web_search(query)` | Search the internet for current information | Facts, news, recent events |
+| `get_current_datetime()` | Get current date and time | "What day is it?", scheduling |
+| `read_file(filepath)` | Read contents of a text file | Document analysis |
+
+The model picks which tool to use based on the question — no routing code needed. With 8 tools, the model handles selection reliably.
 
 ---
 
@@ -135,10 +173,11 @@ That's it. A loop, a break condition, and tool execution. Everything else is jus
 | Component | Choice |
 |-----------|--------|
 | LLM | qwen2.5:7b (Ollama, local) |
+| Web search | ddgs (DuckDuckGo, no API key) |
 | Framework | None — bare Python |
 | Tool calling | Ollama's native tool calling |
 
-Runs **fully local and free**.
+Runs **fully local and free** — no API keys, no cloud services.
 
 ---
 
@@ -146,7 +185,7 @@ Runs **fully local and free**.
 
 ```bash
 ollama pull qwen2.5:7b
-pip install ollama
+pip install ollama ddgs
 python agent.py
 ```
 
@@ -170,6 +209,9 @@ This project is part of a series building toward full AI agents:
 - The critical difference between fixed tool calling and an adaptive agent loop
 - Why seeing results before deciding the next step enables better multi-step reasoning
 - How a simple `while` loop with a break condition implements the full agent pattern
+- The model selects the right tool from 8 options based on the question — no routing code needed
+- Multi-tool queries (date + web search in one question) work naturally in the loop
+- Web search gives the agent access to real-time information beyond its training data
 - The model controls the flow; your code just provides the loop and tools
 
 Built as part of a self-directed AI engineering track — understanding the bare-metal agent loop before using frameworks like LangGraph.
