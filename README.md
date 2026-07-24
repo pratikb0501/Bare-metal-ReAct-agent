@@ -2,7 +2,7 @@
 
 A ReAct agent built from scratch — no LangChain, no LangGraph, no frameworks. Just a Python `while` loop that lets the LLM **decide what to do, one step at a time.**
 
-The agent has access to **math, web search, date/time, and file reading** tools. It picks the right tool for each question, chains results across multiple steps, and stops when it has the answer. The model controls the flow, not the code.
+The agent has access to **math, web search, date/time, and file reading** tools. It picks the right tool for each question, chains results across multiple steps, **remembers conversations within a session, and persists key facts across sessions.** The model controls the flow, not the code.
 
 ---
 
@@ -44,6 +44,38 @@ Answer: Today's date is July 22, 2026. The current president is Donald Trump.
 ```
 
 The model picks the right tool for each part of the question without being told — date question uses the date tool, factual question uses web search.
+
+**Short-term memory (within one session):**
+```
+You: what is the square of 7?
+  Step 1: square({'a': 7}) = 49
+Agent: The square of 7 is 49.
+
+You: add 10 to that
+  Step 1: addition({'a': 49, 'b': 10}) = 59
+Agent: Adding 10 to the square of 7 gives us 59.
+
+You: what was my first question?
+Agent: Your first question was about the square of 7.
+```
+
+The agent knows "that" means 49 and remembers your first question — because the shared messages list persists across turns.
+
+**Long-term memory (across sessions):**
+```
+SESSION 1:
+You: my name is Pratik and I work at XYZ Corp
+You: quit
+  Saving memories...
+  Saved 2 memories to memory.json
+
+SESSION 2 (new run):
+  Loaded memories from previous sessions.
+You: what is my name?
+Agent: Your name is Pratik.
+```
+
+The agent extracted key facts ("name is Pratik", "works at XYZ Corp") from the conversation, saved them to disk, and loaded them on the next run.
 
 ---
 
@@ -160,6 +192,48 @@ The model picks which tool to use based on the question — no routing code need
 
 ---
 
+## Memory
+
+The agent has two layers of memory:
+
+```mermaid
+flowchart TD
+    subgraph SHORT["Short-term memory (one session)"]
+        S1[User message] --> S2[Append to shared<br/>messages list]
+        S2 --> S3[Model sees full<br/>conversation history]
+        S3 --> S4[Agent responds<br/>with full context]
+    end
+
+    subgraph LONG["Long-term memory (across sessions)"]
+        L1[User types 'quit'] --> L2[LLM extracts key facts<br/>from conversation]
+        L2 --> L3[Save to memory.json]
+        L4[Agent starts] --> L5[Load memory.json]
+        L5 --> L6[Inject facts into<br/>system prompt]
+    end
+
+    style SHORT fill:#e8f4fd,stroke:#2e75b6
+    style LONG fill:#eafaf1,stroke:#1e8449
+```
+
+| Type | How it works | Survives quit? |
+|------|-------------|----------------|
+| **Short-term** | Shared messages list grows each turn — model reads full history | No — lives in RAM |
+| **Long-term** | LLM extracts facts → saved to JSON → loaded on next run | Yes — lives on disk |
+
+### How long-term memory works
+
+```
+SAVE (on quit):
+  conversation → LLM → ["User name is Pratik", "Works at XYZ Corp"] → memory.json
+
+LOAD (on start):
+  memory.json → inject into system prompt → agent "remembers"
+```
+
+This is the same pattern as RAG — but instead of searching company documents, you're searching the agent's own past conversations.
+
+---
+
 ## Safety guards
 
 The agent has four layers of protection against failures and runaway execution:
@@ -235,6 +309,15 @@ pip install ollama ddgs
 python agent.py
 ```
 
+## Project structure
+
+```
+.
+├── agent.py         # the full agent with ReAct loop, tools, guards, and memory
+├── memory.json      # persisted long-term memories (auto-generated)
+└── README.md
+```
+
 ---
 
 ## The progression
@@ -258,6 +341,9 @@ This project is part of a series building toward full AI agents:
 - The model selects the right tool from 8 options based on the question — no routing code needed
 - Multi-tool queries (date + web search in one question) work naturally in the loop
 - Web search gives the agent access to real-time information beyond its training data
-- The model controls the flow; your code just provides the loop and tools
+- Short-term memory is just a shared messages list that persists across turns
+- Long-term memory is LLM fact extraction → JSON file → injected into system prompt on next run
+- Long-term memory is conceptually the same pattern as RAG — retrieve relevant facts and inject into context
+- The model controls the flow; your code just provides the loop, tools, and memory
 
 Built as part of a self-directed AI engineering track — understanding the bare-metal agent loop before using frameworks like LangGraph.

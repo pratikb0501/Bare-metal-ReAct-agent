@@ -1,6 +1,65 @@
 from ollama import chat
 from datetime import datetime
 from ddgs import DDGS
+import json
+import os
+
+MEMORY_FILE = "memory.json"
+
+def save_memories(messages):
+    # convert messages to clean readable text
+    conversation = ""
+    for msg in messages:
+        if isinstance(msg, dict):
+            role = msg.get('role', 'unknown')
+            content = msg.get('content', '')
+        else:
+            role = getattr(msg, 'role', 'unknown')
+            content = getattr(msg, 'content', '')
+        
+        if role in ('user', 'assistant') and content:
+            conversation += f"{role}: {content}\n"
+
+    extraction_prompt = [
+        {"role": "system", "content": 
+            "Extract important facts about the user from this conversation. "
+            "Return ONLY a JSON array of short fact strings. "
+            "Skip small talk and one-time questions. "
+            'Example: ["User name is Pratik", "User works at Acme Corp"]'},
+        {"role": "user", "content": conversation}
+    ]
+    
+    response = chat(model='qwen2.5:7b', messages=extraction_prompt)
+    
+    existing = []
+    if os.path.exists(MEMORY_FILE):
+        with open(MEMORY_FILE, 'r') as f:
+            existing = json.load(f)
+    
+    try:
+        raw = response.message.content.strip()
+        # strip markdown fences if present
+        raw = raw.replace("```json", "").replace("```", "").strip()
+        new_memories = json.loads(raw)
+        if isinstance(new_memories, list):
+            existing.extend(new_memories)
+            existing = list(set(existing))
+    except json.JSONDecodeError:
+        print("  Could not extract memories")
+        return
+    
+    with open(MEMORY_FILE, 'w') as f:
+        json.dump(existing, f, indent=2)
+    
+    print(f"  Saved {len(new_memories)} memories to {MEMORY_FILE}")
+
+def load_memories():
+    if os.path.exists(MEMORY_FILE):
+        with open(MEMORY_FILE, 'r') as f:
+            memories = json.load(f)
+        if memories:
+            return "What you know about this user from past conversations:\n" + "\n".join(f"- {m}" for m in memories)
+    return ""
 
 def addition(a: int, b: int) -> int:
     """Add two numbers"""
@@ -98,11 +157,18 @@ def run_agent(messages, max_steps=10):
 
 
 if __name__ == "__main__":
+    memory_context = load_memories()
+    system_content = (
+        'You are a helpful assistant with access to tools. '
+        'Use tools when you need information you dont have. '
+        'Work ONE STEP AT A TIME. Give short direct answers.'
+    )
+    if memory_context:
+        system_content += f"\n\n{memory_context}"
+        print("Loaded memories from previous sessions.")
+
     messages = [
-        {'role': 'system', 'content':
-            'You are a helpful assistant with access to tools. '
-            'Use tools when you need information you dont have. '
-            'Work ONE STEP AT A TIME. Give short direct answers.'},
+        {'role': 'system', 'content': system_content},
     ]
 
     print("Agent ready. Type 'quit' to exit.\n")
@@ -110,6 +176,8 @@ if __name__ == "__main__":
     while True:
         question = input("You: ")
         if question.lower() == 'quit':
+            print("\nSaving memories...")
+            save_memories(messages)
             break
 
         messages.append({'role': 'user', 'content': question})
