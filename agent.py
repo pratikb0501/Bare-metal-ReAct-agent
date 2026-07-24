@@ -49,15 +49,7 @@ available_functions = {
 }
 
 
-def run_agent(user_question, max_steps=10):
-    messages = [
-        {'role': 'system', 'content':
-            'You are a helpful assistant with access to tools. '
-            'Use tools when you need information you dont have. '
-            'Work ONE STEP AT A TIME. Give short direct answers.'},
-        {'role': 'user', 'content': user_question}
-    ]
-
+def run_agent(messages, max_steps=10):
     action_history = []
 
     for step in range(max_steps):
@@ -69,7 +61,7 @@ def run_agent(user_question, max_steps=10):
         messages.append(response.message)
 
         if not response.message.tool_calls:
-            print(f"\n  Step {step + 1}: Final answer")
+            print(f"  Step {step + 1}: Final answer")
             break
 
         for tool_call in response.message.tool_calls:
@@ -77,13 +69,11 @@ def run_agent(user_question, max_steps=10):
             args = tool_call.function.arguments
             action = (name, str(args))
 
-            # guard: unknown tool
             if name not in available_functions:
                 print(f"  Step {step + 1}: Unknown tool '{name}', skipping")
                 messages.append({'role': 'tool', 'content': f"Error: tool '{name}' does not exist."})
                 continue
 
-            # guard: duplicate action
             if action in action_history:
                 print(f"  Step {step + 1}: Duplicate action, skipping")
                 messages.append({'role': 'tool', 'content': 'You already tried this. Try a different approach.'})
@@ -91,7 +81,6 @@ def run_agent(user_question, max_steps=10):
 
             action_history.append(action)
 
-            # guard: tool execution error
             try:
                 result = available_functions[name](**args)
                 print(f"  Step {step + 1}: {name}({args}) = {result}")
@@ -109,6 +98,20 @@ def run_agent(user_question, max_steps=10):
 
 
 if __name__ == "__main__":
-    question = input("Ask a question: ")
-    answer = run_agent(question)
-    print(f"\nAnswer: {answer}")
+    messages = [
+        {'role': 'system', 'content':
+            'You are a helpful assistant with access to tools. '
+            'Use tools when you need information you dont have. '
+            'Work ONE STEP AT A TIME. Give short direct answers.'},
+    ]
+
+    print("Agent ready. Type 'quit' to exit.\n")
+
+    while True:
+        question = input("You: ")
+        if question.lower() == 'quit':
+            break
+
+        messages.append({'role': 'user', 'content': question})
+        answer = run_agent(messages)
+        print(f"Agent: {answer}\n")
